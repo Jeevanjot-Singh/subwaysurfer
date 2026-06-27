@@ -1,0 +1,19 @@
+# Treat Unity text assets as text with normalized line endings.
+*.cs        text diff=csharp eol=lf
+*.meta      text eol=lf
+*.unity     text eol=lf merge=unityyamlmerge
+*.asset     text eol=lf merge=unityyamlmerge
+*.prefab    text eol=lf merge=unityyamlmerge
+*.asmdef    text eol=lf
+*.json      text eol=lf
+*.yaml      text eol=lf
+*.yml       text eol=lf
+*.md        text eol=lf
+
+# Common binary asset types — add Git LFS later if these grow large.
+*.png       binary
+*.jpg       binary
+*.fbx       binary
+*.wav       binary
+*.mp3       binary
+*.unitypackage binary

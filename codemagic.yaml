@@ -1,0 +1,188 @@
+# ============================================================================================
+# Codemagic CI/CD — Unity 2023 LTS (Subway Surfer)
+# ============================================================================================
+# Builds the Unity project headlessly via Game.EditorTools.BuildScript (Assets/_Game/Editor/).
+#
+# BEFORE FIRST RUN — configure in the Codemagic UI:
+#  1. Environment variable GROUP "unity" (mark all as secret):
+#       UNITY_SERIAL    – your Unity Plus/Pro serial (Personal: use UNITY_LICENSE file flow instead)
+#       UNITY_EMAIL     – Unity account email
+#       UNITY_PASSWORD  – Unity account password
+#  2. (Android) Upload a keystore in Codemagic → it injects CM_KEYSTORE_PATH / CM_KEYSTORE_PASSWORD
+#       / CM_KEY_ALIAS / CM_KEY_PASSWORD. Reference its group as "keystore_credentials".
+#  3. (iOS) Connect an App Store Connect API key (integration) for signing + publishing.
+#  4. Unity is preinstalled on Codemagic machines; $UNITY_HOME points at it. To pin a version,
+#     set it in the team settings / build machine image. IL2CPP iOS/Android builds need a Mac.
+# ============================================================================================
+
+definitions:
+  scripts:
+    # --- Unity PLUS / PRO (serial-based) — the default below -------------------------------
+    - &activate_license
+      name: Activate Unity license
+      script: |
+        ${UNITY_BIN} -batchmode -nographics -quit -logFile /dev/stdout \
+          -serial "${UNITY_SERIAL}" -username "${UNITY_EMAIL}" -password "${UNITY_PASSWORD}"
+    # --- Unity PERSONAL (free) — use THIS instead of the serial step above ------------------
+    # Personal can't activate by serial on CI. Generate a .ulf once locally
+    #   (Unity -batchmode -createManualActivationFile  ->  upload at https://license.unity3d.com),
+    # base64 it, and store as the secret env var UNITY_LICENSE_B64. Then swap the anchor in each
+    # workflow from *activate_license to *activate_license_personal.
+    - &activate_license_personal
+      name: Activate Unity Personal license
+      script: |
+        echo "${UNITY_LICENSE_B64}" | base64 --decode > Unity_lic.ulf
+        ${UNITY_BIN} -batchmode -nographics -quit -logFile /dev/stdout -manualLicenseFile Unity_lic.ulf || true
+    - &return_license
+      name: Return Unity license
+      script: |
+        ${UNITY_BIN} -batchmode -nographics -quit -logFile /dev/stdout -returnlicense || true
+      ignore_failure: true
+
+  env_versions: &unity_env
+    UNITY_BIN: ${UNITY_HOME}/Contents/MacOS/Unity   # macOS path; Linux: ${UNITY_HOME}/Editor/Unity
+    BUILD_VERSION: "1.0.0"
+    COMPANY_NAME: "Silver Fern Digital"
+    PRODUCT_NAME: "Subway Surfer"
+
+workflows:
+
+  # ------------------------------------------------------------------------------------------
+  # ANDROID  →  signed .aab (Play Store) + .apk
+  # ------------------------------------------------------------------------------------------
+  android-unity:
+    name: Unity Android
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    triggering:
+      events: [push]
+      branch_patterns:
+        - pattern: main
+          include: true
+    environment:
+      groups:
+        - unity
+        - keystore_credentials      # CM_KEYSTORE_PATH, CM_KEYSTORE_PASSWORD, CM_KEY_ALIAS, CM_KEY_PASSWORD
+      vars:
+        <<: *unity_env
+        BUNDLE_ID: "com.silverferndigital.subwaysurfer"
+    scripts:
+      - *activate_license
+      - name: Build Android (App Bundle)
+        script: |
+          ${UNITY_BIN} -batchmode -nographics -quit -logFile /dev/stdout \
+            -projectPath . \
+            -buildTarget Android \
+            -executeMethod Game.EditorTools.BuildScript.BuildAndroid \
+            -BUILD_NUMBER ${BUILD_NUMBER}
+      - *return_license
+    artifacts:
+      - build/android/*.aab
+      - build/android/*.apk
+      - "**/Logs/**"
+    publishing:
+      email:
+        recipients:
+          - jeevan@silverferndigital.com
+        notify:
+          success: true
+          failure: true
+      # google_play:                 # uncomment once a service-account JSON group is added
+      #   credentials: $GCLOUD_SERVICE_ACCOUNT_CREDENTIALS
+      #   track: internal
+
+  # ------------------------------------------------------------------------------------------
+  # iOS  →  Unity exports an Xcode project, then Codemagic archives + signs the .ipa
+  # ------------------------------------------------------------------------------------------
+  ios-unity:
+    name: Unity iOS
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    triggering:
+      events: [tag]          # iOS builds on version tags (e.g. v1.0.0) to save mac minutes
+      tag_patterns:
+        - pattern: "v*"
+          include: true
+    integrations:
+      app_store_connect: CodemagicAppStoreKey   # name of your App Store Connect API key integration
+    environment:
+      groups:
+        - unity
+      vars:
+        <<: *unity_env
+        BUNDLE_ID: "com.silverferndigital.subwaysurfer"
+        XCODE_WORKSPACE: "build/ios/Unity-iPhone.xcodeproj"
+        XCODE_SCHEME: "Unity-iPhone"
+        APP_STORE_APPLE_ID: "0000000000"         # numeric App Store app id (after first create)
+      xcode: latest
+      cocoapods: default
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: "com.silverferndigital.subwaysurfer"
+    scripts:
+      - *activate_license
+      - name: Build iOS (Xcode project)
+        script: |
+          ${UNITY_BIN} -batchmode -nographics -quit -logFile /dev/stdout \
+            -projectPath . \
+            -buildTarget iOS \
+            -executeMethod Game.EditorTools.BuildScript.BuildIos \
+            -BUILD_NUMBER ${BUILD_NUMBER}
+      - *return_license
+      - name: Set up code signing
+        script: xcode-project use-profiles
+      - name: Archive & export IPA
+        script: |
+          xcode-project build-ipa \
+            --project "$XCODE_WORKSPACE" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/**/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - "**/Logs/**"
+    publishing:
+      email:
+        recipients:
+          - jeevan@silverferndigital.com
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        # submit_to_app_store: false
+
+  # ------------------------------------------------------------------------------------------
+  # WEBGL  →  static site you can host anywhere (your viable target from Linux)
+  # ------------------------------------------------------------------------------------------
+  webgl-unity:
+    name: Unity WebGL
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    triggering:
+      events: [push, pull_request]
+      branch_patterns:
+        - pattern: "*"
+          include: true
+    environment:
+      groups:
+        - unity
+      vars:
+        <<: *unity_env
+    scripts:
+      - *activate_license
+      - name: Build WebGL
+        script: |
+          ${UNITY_BIN} -batchmode -nographics -quit -logFile /dev/stdout \
+            -projectPath . \
+            -buildTarget WebGL \
+            -executeMethod Game.EditorTools.BuildScript.BuildWebGL \
+            -BUILD_NUMBER ${BUILD_NUMBER}
+      - *return_license
+      - name: Zip the web build
+        script: |
+          cd build && zip -r web-build.zip web
+    artifacts:
+      - build/web-build.zip
+      - "**/Logs/**"
+    publishing:
+      email:
+        recipients:
+          - jeevan@silverferndigital.com

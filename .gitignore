@@ -1,0 +1,30 @@
+# Unity generated
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Mm]emoryCaptures/
+[Rr]ecordings/
+
+# Asset meta files are normally COMMITTED in Unity projects. We don't commit them here
+# because assets/prefabs aren't authored in this repo. Uncomment if you add Editor work.
+# *.meta
+
+# IDE / OS
+.vs/
+.idea/
+.vscode/
+*.csproj
+*.sln
+*.user
+.DS_Store
+
+# Addressables build artifacts
+ServerData/
+Assets/StreamingAssets/aa/
+
+# FMOD cache
+Assets/Plugins/FMOD/Cache/
