@@ -14,9 +14,8 @@ namespace Game.EditorTools
     /// <c>-batchmode -quit -executeMethod Game.EditorTools.BuildScript.BuildAndroid</c> (etc.).
     ///
     /// Configuration is read from environment variables so the same script serves every CI
-    /// workflow without edits. Scenes come from the project's Build Settings (File → Build Settings
-    /// → Scenes In Build) — add at least one scene there (e.g. the Prototype scene) or the build
-    /// fails fast with a clear message.
+    /// workflow without edits. Scenes come from Build Settings if any are enabled; otherwise the
+    /// build auto-generates a playable PrototypeBootstrap scene so CI always has something to build.
     /// </summary>
     public static class BuildScript
     {
